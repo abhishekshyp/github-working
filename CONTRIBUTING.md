@@ -1,6 +1,6 @@
 # Git and GitHub Workflow
 
-How the two developers (AK and KS) work with branches, pull requests, releases and hotfixes.
+How the two developers (AK and KS) work with branches, pull requests, previews, releases and hotfixes.
 
 ## Table of Contents
 
@@ -11,33 +11,38 @@ How the two developers (AK and KS) work with branches, pull requests, releases a
 5. [Pull Request into dev](#5-pull-request-into-dev)
 6. [After a PR Is Merged](#6-after-a-pr-is-merged)
 7. [Merge Conflicts](#7-merge-conflicts)
-8. [Release and Tagging](#8-release-and-tagging)
-9. [Hotfixes](#9-hotfixes)
-10. [Troubleshooting](#10-troubleshooting)
+8. [Preview, Release and Tagging](#8-preview-release-and-tagging)
+9. [Central Config Changes](#9-central-config-changes)
+10. [Hotfixes](#10-hotfixes)
+11. [Troubleshooting](#11-troubleshooting)
 
 ---
 
 ## 1. Branch Rules
 
-| Branch             | Purpose                                   | Who pushes       | Gets changes from                     |
-| ------------------ | ----------------------------------------- | ---------------- | ------------------------------------- |
-| `main`             | Production. Every merge is tagged.        | Nobody (PR only) | `dev` or `hotfix/*`, **merge commit** |
-| `dev`              | Combined, tested work of both developers. | Nobody (PR only) | `dev-ak` / `dev-ks`, **squash merge** |
-| `dev-ak`, `dev-ks` | Personal branches.                        | Owner only       | Direct commits                        |
-| `hotfix/*`         | Urgent production fix, deleted after use. | Whoever fixes it | Branched from `main`                  |
+| Branch             | Purpose                                     | Who pushes       | Gets changes from                                  |
+| ------------------ | ------------------------------------------- | ---------------- | -------------------------------------------------- |
+| `main`             | MVP deployment. Every merge is tagged.      | Nobody (PR only) | `preview` or `hotfix/*`, **merge commit**          |
+| `preview`          | Preview deployment for viewing and testing. | Nobody (PR only) | `dev` (or `main` after a hotfix), **merge commit** |
+| `dev`              | Combined work of both developers.           | Nobody (PR only) | `dev-ak` / `dev-ks`, **squash merge**              |
+| `dev-ak`, `dev-ks` | Personal branches.                          | Owner only       | Direct commits                                     |
+| `hotfix/*`         | Urgent production fix, deleted after use.   | Whoever fixes it | Branched from `main`                               |
 
 ```text
 dev-ak ─► PR (squash) ─┐
-                       ├─► dev ─► PR (merge commit) ─► main ─► tag vX.Y.Z
-dev-ks ─► PR (squash) ─┘    ▲                           │
-                            └── PR (merge commit) ◄─────┘  only after a hotfix
+                       ├─► dev ─► PR (merge) ─► preview ─► PR (merge) ─► main ─► tag vX.Y.Z
+dev-ks ─► PR (squash) ─┘
+
+Only after a hotfix:
+hotfix/* ─► PR (merge) ─► main ─► PR (merge) ─► preview ─► PR (merge) ─► dev
 ```
 
-1. **Every merge happens in a GitHub PR.** Never run `git merge`, never push or force-push `dev` or `main`.
-2. **Personal branch → `dev`: squash merge.** One feature or fix = one commit on `dev`.
-3. **`dev` → `main`: merge commit, never squash.** Squashing makes `main` and `dev` drift apart.
-4. **`main` only takes PRs from `dev` or `hotfix/*`.** GitHub can't block a PR from a personal branch into `main`, so the reviewer must check the **base** and **compare** branches.
+1. **Every merge happens in a GitHub PR.** Never run `git merge`, never push or force-push `main`, `preview` or `dev`.
+2. **Personal branch → `dev`: squash merge.**
+3. **`dev` → `preview` and `preview` → `main`: merge commit, never squash.** Squashing makes the branches drift apart.
+4. **`main` only takes PRs from `preview` or `hotfix/*`; `preview` only from `dev` (or `main` after a hotfix).** GitHub can't block a PR from the wrong branch, so the reviewer must check the **base** and **compare** branches.
 5. **Only touch your own branch.** Force-push it only with `--force-with-lease`. Rebasing your own branch is how you resolve conflicts.
+6. **Changes flow from bottom to top.** Every change, including config and fixes, is made on a personal branch (`dev-ak` or `dev-ks`) and promoted step by step: `dev` → `preview` → `main`. Never fix anything directly on a higher branch. The only exception is a production hotfix ([Section 10](#10-hotfixes)).
 
 ---
 
@@ -55,21 +60,22 @@ The repository owner does 2.1 to 2.3 once; each developer does 2.4 once on their
   - Allow squash merging: ✅, default message **Pull request title and description**
   - Allow rebase merging: ❌
   - Always suggest updating pull request branches: ✅
-  - Automatically delete head branches: ❌ (otherwise GitHub deletes `dev`, `dev-ak`, `dev-ks` after merges)
+  - Automatically delete head branches: ❌ (otherwise GitHub deletes `preview`, `dev`, `dev-ak`, `dev-ks` after merges)
 
 ### 2.2 Rulesets
 
-> Create and push `dev`, `dev-ak` and `dev-ks` first ([Section 3, Step 1](#step-1-clone-and-create-the-branches-ak)), because the rulesets block direct pushes.
+> Create and push `preview`, `dev`, `dev-ak` and `dev-ks` first ([Section 3, Step 1](#step-1-clone-and-create-the-branches-ak)), because the rulesets block direct pushes.
 
 **Settings → Rules → Rulesets → New branch ruleset**, Enforcement **Active**, bypass list empty.
 
-| Ruleset        | Target             | Rules                                                                                                     |
-| -------------- | ------------------ | --------------------------------------------------------------------------------------------------------- |
-| `protect-main` | `main`             | Restrict deletions · Block force pushes · Require PR (see below), merge method: **Merge**                 |
-| `protect-dev`  | `dev`              | Restrict deletions · Block force pushes · Require PR (see below), merge methods: **Squash** and **Merge** |
-| `personal`     | `dev-ak`, `dev-ks` | Restrict deletions only (force pushes must stay allowed)                                                  |
+| Ruleset           | Target             | Rules                                                                                                     |
+| ----------------- | ------------------ | --------------------------------------------------------------------------------------------------------- |
+| `protect-main`    | `main`             | Restrict deletions · Block force pushes · Require PR (see below), merge method: **Merge**                 |
+| `protect-preview` | `preview`          | Restrict deletions · Block force pushes · Require PR (see below), merge method: **Merge**                 |
+| `protect-dev`     | `dev`              | Restrict deletions · Block force pushes · Require PR (see below), merge methods: **Squash** and **Merge** |
+| `personal`        | `dev-ak`, `dev-ks` | Restrict deletions only (force pushes must stay allowed)                                                  |
 
-"Require PR" = 1 approval, dismiss stale approvals, require conversation resolution. Each developer reviews the other's PRs.
+"Require PR" = 1 approval, dismiss stale approvals, require conversation resolution. Each developer reviews the other's PRs. `dev` allows **Merge** only for the `preview` → `dev` PR after a hotfix.
 
 ### 2.3 PR template
 
@@ -133,7 +139,10 @@ git clone https://github.com/<org>/<repo>.git
 cd <repo>
 git log --oneline                  # a1b2c3d Initial commit   (main, with README.md)
 
-git switch -c dev                  # dev from main
+git switch -c preview              # preview from main
+git push -u origin preview
+
+git switch -c dev                  # dev from preview
 git push -u origin dev
 
 git switch -c dev-ak dev           # dev-ak from dev
@@ -236,27 +245,32 @@ git log --oneline
 # a1b2c3d Initial commit
 ```
 
-### Step 7: Release `dev` into `main` (either developer)
+### Step 7: Promote `dev` to `preview` (either developer)
 
-On GitHub: PR with **base** `main`, **compare** `dev`, titled `release: v1.0.0`. The **Commits** tab shows exactly the two squash commits. The other developer approves, then merge with **Create a merge commit**.
+Both developers agree the batch is ready. On GitHub: PR with **base** `preview`, **compare** `dev`, titled `release: v1.0.0 to preview`. The **Commits** tab shows exactly the two squash commits. The other developer approves, then merge with **Create a merge commit**.
 
-Tag the release ([8.2](#82-tag-every-merge-into-main)):
+The preview deployment now runs the new code. Both developers test it there.
+
+### Step 8: Release `preview` into `main` (either developer)
+
+When the preview is tested and both agree: PR with **base** `main`, **compare** `preview`, titled `release: v1.0.0`. The other developer approves, then merge with **Create a merge commit**.
+
+Tag the release ([8.3](#83-tag-every-merge-into-main)):
 
 ```bash
 git fetch origin
-git log --oneline --graph -5 origin/main
-# *   f1e2d3c Merge pull request #3 from <org>/dev
-# |\
-# | * 9c8d7e6 feat(contact): add contact page (#2)
-# | * e4f5a6b feat(about): add about page (#1)
-# |/
-# * a1b2c3d Initial commit
+git log --oneline -5 origin/main
+# f1e2d3c Merge pull request #4 from <org>/preview
+# b7c8d9e Merge pull request #3 from <org>/dev
+# 9c8d7e6 feat(contact): add contact page (#2)
+# e4f5a6b feat(about): add about page (#1)
+# a1b2c3d Initial commit
 
 git tag -a v1.0.0 origin/main -m "v1.0.0"
 git push origin v1.0.0
 ```
 
-Nothing else needs updating: `dev`, `dev-ak` and `dev-ks` already contain everything in `main`, so both developers carry on with the daily routine from [Section 4](#4-daily-work).
+Nothing else needs updating: `dev`, `dev-ak` and `dev-ks` already contain all the code in `preview` and `main`, so both developers carry on with the daily routine from [Section 4](#4-daily-work).
 
 ---
 
@@ -336,7 +350,7 @@ git push --force-with-lease origin dev-ak
 
 ## 7. Merge Conflicts
 
-Conflicts happen when both developers change the same lines. **Resolve them locally by rebasing your own branch**, never in GitHub's web editor.
+Resolve them locally by rebasing your own branch, never in GitHub's web editor.
 
 ```bash
 git fetch origin
@@ -359,22 +373,31 @@ If the conflict is in the other developer's code, talk to them before choosing a
 
 ---
 
-## 8. Release and Tagging
+## 8. Preview, Release and Tagging
 
-### 8.1 Release `dev` into `main`
+### 8.1 Promote `dev` to `preview`
 
-Release when `dev` is tested and both developers agree it's ready.
+Promote in batches, when both developers agree `dev` is ready for testing.
 
-1. PR with **base:** `main`, **compare:** `dev`, titled `release: v1.2.0`.
-2. Both developers check the **Commits** tab: only work since the last release should appear. Older commits reappearing means something was squashed into `main` by mistake.
+1. PR with **base:** `preview`, **compare:** `dev`, titled `release: v1.2.0 to preview`.
+2. Check the **Commits** tab: only the squash commits since the last promotion should appear.
+3. Merge with **Create a merge commit**. Never squash.
+4. Test the preview deployment. If something is wrong, fix it on a personal branch, PR into `dev`, and promote again.
+
+### 8.2 Release `preview` into `main`
+
+Release when the preview has been tested and both developers agree it's ready.
+
+1. PR with **base:** `main`, **compare:** `preview`, titled `release: v1.2.0`.
+2. Both developers check the **Commits** tab: only work since the last release should appear. Older commits reappearing means something was squashed by mistake.
 3. Merge with **Create a merge commit**. Never squash.
 4. Tag it immediately (below).
 
-Nothing needs syncing afterwards: `dev` already contains everything in `main`.
+Nothing needs syncing afterwards: `dev` already contains all the code in `preview` and `main`.
 
-### 8.2 Tag every merge into `main`
+### 8.3 Tag every merge into `main`
 
-Tags use [Semantic Versioning](https://semver.org): `vMAJOR.MINOR.PATCH`.
+Only `main` gets tags. Tags use [Semantic Versioning](https://semver.org): `vMAJOR.MINOR.PATCH`.
 
 | Bump      | When the release contains…                                    | Example             |
 | --------- | ------------------------------------------------------------- | ------------------- |
@@ -398,9 +421,23 @@ Optionally, publish a GitHub Release: **Releases → Draft a new release**, pick
 
 ---
 
-## 9. Hotfixes
+## 9. Central Config Changes
 
-Only for an **urgent production bug** that can't wait for the next release. Everything else goes through `dev`.
+Central config is any file that changes how the whole project builds or deploys, for both developers and every environment. For example: `vercel.json`, `package.json` scripts and dependencies (with the lock file), framework and build config (`next.config.js`, `tsconfig.json`), `.github/` workflows and templates, `.env.example`.
+
+Config changes follow the same bottom-to-top flow as code ([rule 6](#1-branch-rules)), with these extra steps:
+
+1. **One PR, config only.** Never mix a config change with feature work. Title it `refactor(config): <what>`, e.g. `refactor(config): add redirects to vercel.json`. In the PR description, say what changes in the build or deployment, how to test it, and how to roll it back.
+2. **Verify at every level:**
+   - On your personal branch: the build passes locally.
+   - After the squash into `dev`: the other developer syncs and runs the build locally.
+   - After promotion to `preview`: check the preview deployment (build log, routes, redirects, headers) before releasing to `main`.
+
+---
+
+## 10. Hotfixes
+
+Only for an **urgent production bug** in `main` that can't wait for the next release. Everything else goes through `dev` and `preview`.
 
 ```bash
 git fetch origin
@@ -411,23 +448,26 @@ git push -u origin hotfix/login-crash
 ```
 
 1. **PR into `main`** (base `main`, compare `hotfix/login-crash`), review, merge with **Create a merge commit**.
-2. **Tag a PATCH release** ([8.2](#82-tag-every-merge-into-main)), e.g. `v1.0.1`.
-3. **Bring the fix into `dev` — don't skip this.** PR with base `dev`, compare `main`, titled `refactor: merge main into dev after v1.0.1`, merged with **Create a merge commit**. Without it, the next release can bring the bug back.
-4. **Delete the branch:** `git push origin --delete hotfix/login-crash && git branch -D hotfix/login-crash`
-5. **Both developers sync** ([4.1](#41-sync-your-branch)).
+2. **Tag a PATCH release** ([8.3](#83-tag-every-merge-into-main)), e.g. `v1.0.1`.
+3. **Bring the fix into `preview`.** PR with base `preview`, compare `main`, titled `refactor: merge main into preview after v1.0.1`, merged with **Create a merge commit**.
+4. **Bring the fix into `dev`.** PR with base `dev`, compare `preview`, titled `refactor: merge preview into dev after v1.0.1`, merged with **Create a merge commit**. This is the only time `dev` takes a merge commit.
+5. **Delete the branch:** `git push origin --delete hotfix/login-crash && git branch -D hotfix/login-crash`
+6. **Both developers sync** ([4.1](#41-sync-your-branch)).
+
+Don't skip steps 3 and 4: without them, the next promotion and release can bring the bug back.
 
 ---
 
-## 10. Troubleshooting
+## 11. Troubleshooting
 
 | Problem                                            | Fix                                                                                                                                                             |
 | -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Push rejected: `non-fast-forward` / `fetch first`  | You rebased or reset. `git push --force-with-lease` (your own branch only).                                                                                     |
-| `fatal: The current branch has no upstream branch` | `git push -u origin <branch>`, or set `push.autoSetupRemote` ([Section 2.4](#24-one-time-developer-setup)).                                                      |
+| `fatal: The current branch has no upstream branch` | `git push -u origin <branch>`, or set `push.autoSetupRemote` ([Section 2.4](#24-one-time-developer-setup)).                                                     |
 | PR shows commits already in `dev`                  | You didn't reset after your last merge. No new work: [reset](#6-after-a-pr-is-merged). New work: `git rebase --onto origin/dev <last-merged-commit-sha> dev-ak` |
 | Rebase is a mess                                   | `git rebase --abort`                                                                                                                                            |
-| Local `main` / `dev` shows old files               | `git switch main && git pull` (`fetch` alone doesn't update local branches).                                                                                    |
-| Committed on local `main` or `dev` by mistake      | `git switch dev-ak && git cherry-pick <sha>`, then `git switch main && git reset --hard origin/main`                                                            |
+| Local `main` / `preview` / `dev` shows old files   | `git switch main && git pull` (`fetch` alone doesn't update local branches).                                                                                    |
+| Committed on local `main`, `preview` or `dev`      | `git switch dev-ak && git cherry-pick <sha>`, then `git switch main && git reset --hard origin/main` (same for the branch you committed on).                    |
 | Commits lost after a reset or rebase               | `git reflog`, find the SHA, then `git branch rescue <sha>` (kept for at least 30 days).                                                                         |
 | Need to switch branches with unfinished work       | `git stash push -m "wip"`, switch, then `git stash pop` when back.                                                                                              |
-| Push to `dev` or `main` rejected by a rule         | Working as intended: open a PR.                                                                                                                                 |
+| Push to `main`, `preview` or `dev` rejected        | Working as intended: open a PR.                                                                                                                                 |
